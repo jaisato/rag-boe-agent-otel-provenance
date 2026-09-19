@@ -1,0 +1,37 @@
+# Secrets: never bake them into the image
+.env
+.env.*
+*.env
+!.env.example
+
+# VCS / CI metadata
+.git
+.gitignore
+.github
+.dockerignore
+
+# Python caches and local environments
+.venv
+venv
+__pycache__
+*.py[cod]
+.pytest_cache
+.ruff_cache
+.mypy_cache
+
+# Outputs and heavy artifacts (storage/ is a bind mount in docker-compose)
+# NOTE: data/ is intentionally NOT excluded: the API ingests data/boe_samples
+# at runtime and there is no volume for it.
+outputs
+storage
+wandb
+*.safetensors
+*.bin
+*.pt
+*.log
+
+# Not needed inside the image
+tests
+observability
+otel
+docker-compose*.yml
