@@ -40,13 +40,16 @@ def ingest_folder(folder: str):
     out.parent.mkdir(parents=True, exist_ok=True)
     # Escritura atómica: un /ask concurrente nunca lee un índice a medio escribir.
     # Temporal único por escritura para que dos /ingest concurrentes no compartan fichero.
-    with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=out.parent, prefix=".chunks.", suffix=".tmp", delete=False) as fh:
-        tmp=Path(fh.name)
-        fh.write(json.dumps(docs, ensure_ascii=False, indent=2))
+    tmp=None
     try:
+        with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=out.parent, prefix=".chunks.", suffix=".tmp", delete=False) as fh:
+            tmp=Path(fh.name)
+            fh.write(json.dumps(docs, ensure_ascii=False, indent=2))
         os.replace(tmp, out)
     except BaseException:
-        tmp.unlink(missing_ok=True)
+        # Si falla la escritura (disco lleno, etc.) o el rename, no dejar el temporal.
+        if tmp is not None:
+            tmp.unlink(missing_ok=True)
         raise
     return len(docs)
 

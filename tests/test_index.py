@@ -27,6 +27,7 @@ def test_invalid_ingestion_cannot_erase_existing_index(tmp_path, monkeypatch):
 
 def test_ingest_uses_unique_temp_file_per_write(tmp_path, monkeypatch):
     import tempfile
+
     from app import index
     monkeypatch.setenv("STORAGE_DIR", str(tmp_path / "store"))
     names = []
@@ -50,3 +51,18 @@ def test_prod_compose_forces_production_and_requires_api_key():
     compose = Path("docker-compose.prod.yml").read_text(encoding="utf-8")
     assert "APP_ENV: production" in compose
     assert "${RAG_API_KEY:?" in compose
+
+
+def test_failed_index_write_leaves_no_temp_file(tmp_path, monkeypatch):
+    import pytest
+
+    from app import index
+    monkeypatch.setenv("STORAGE_DIR", str(tmp_path / "store"))
+
+    def boom(*args, **kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(index.json, "dumps", boom)
+    with pytest.raises(OSError):
+        index.ingest_folder("data/boe_samples")
+    assert list((tmp_path / "store/index").iterdir()) == []
