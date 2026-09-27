@@ -49,3 +49,10 @@ def test_provenance_zip_sanitizes_names(tmp_path):
     names=zipfile.ZipFile(z1).namelist()
     assert all('..' not in n.split('/') and not n.startswith('/') for n in names)
     assert any(n.startswith('chunks/') and n.count('/') == 1 for n in names)
+
+
+def test_ingest_non_ascii_api_key_is_401_not_500(monkeypatch):
+    monkeypatch.setenv('RAG_API_KEY', 'k')
+    c=TestClient(app, raise_server_exceptions=False)
+    r=c.post('/ingest', json={}, headers={'x-api-key': b'clave-\xc3\xb1'})
+    assert r.status_code == 401

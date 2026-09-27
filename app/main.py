@@ -29,7 +29,8 @@ def metrics(): return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST
 def _require_admin(x_api_key: str | None) -> None:
     expected = os.getenv("RAG_API_KEY")
     if expected:
-        if x_api_key is None or not secrets.compare_digest(x_api_key, expected):
+        # Comparar bytes: compare_digest(str, str) lanza TypeError con no-ASCII (500 en vez de 401).
+        if x_api_key is None or not secrets.compare_digest(x_api_key.encode("utf-8"), expected.encode("utf-8")):
             raise HTTPException(status_code=401, detail="invalid api key")
     elif os.getenv("APP_ENV") != "local":
         # Fail-closed: /ingest reescribe el índice; sin clave solo se permite en local.
