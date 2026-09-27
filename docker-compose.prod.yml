@@ -2,6 +2,10 @@ services:
   api:
     build: .
     env_file: .env.prod
+    environment:
+      # Nunca heredar APP_ENV=local de .env.example: en producción /ingest exige clave.
+      APP_ENV: production
+      RAG_API_KEY: ${RAG_API_KEY:?RAG_API_KEY es obligatoria en produccion (define un valor no vacio en .env.prod)}
     restart: unless-stopped
     ports: ["127.0.0.1:8080:8080"]
     volumes:

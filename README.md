@@ -77,8 +77,11 @@ En Linux/WSL2 con Docker puede ser más fiable usar la red de Compose o la IP de
 
 ```bash
 cp .env.example .env.prod
+# Edita .env.prod y define RAG_API_KEY con un secreto largo (p. ej. `openssl rand -hex 32`).
 docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
 ```
+
+`docker-compose.prod.yml` fuerza `APP_ENV=production` (aunque `.env.prod` herede `APP_ENV=local` de `.env.example`) y se niega a arrancar si `RAG_API_KEY` está vacía, de modo que `/ingest` nunca queda sin autenticación en producción.
 
 Recomendado en producción:
 

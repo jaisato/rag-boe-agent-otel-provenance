@@ -1,4 +1,4 @@
-import hashlib, json, math, re, os
+import hashlib, json, math, re, os, tempfile
 from pathlib import Path
 
 DIM = 64
@@ -39,9 +39,15 @@ def ingest_folder(folder: str):
     out=storage_dir()/"index"/"chunks.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     # Escritura atómica: un /ask concurrente nunca lee un índice a medio escribir.
-    tmp=out.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(docs, ensure_ascii=False, indent=2), encoding="utf-8")
-    os.replace(tmp, out)
+    # Temporal único por escritura para que dos /ingest concurrentes no compartan fichero.
+    with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=out.parent, prefix=".chunks.", suffix=".tmp", delete=False) as fh:
+        tmp=Path(fh.name)
+        fh.write(json.dumps(docs, ensure_ascii=False, indent=2))
+    try:
+        os.replace(tmp, out)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
     return len(docs)
 
 def load_index():

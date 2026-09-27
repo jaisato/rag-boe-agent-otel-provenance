@@ -23,3 +23,30 @@ def test_invalid_ingestion_cannot_erase_existing_index(tmp_path, monkeypatch):
     with pytest.raises(ValueError):
         ingest_folder(str(empty))
     assert saved.read_text() == '[{"existing": true}]'
+
+
+def test_ingest_uses_unique_temp_file_per_write(tmp_path, monkeypatch):
+    import tempfile
+    from app import index
+    monkeypatch.setenv("STORAGE_DIR", str(tmp_path / "store"))
+    names = []
+    real = tempfile.NamedTemporaryFile
+
+    def spy(*args, **kwargs):
+        fh = real(*args, **kwargs)
+        names.append(fh.name)
+        return fh
+
+    monkeypatch.setattr(index.tempfile, "NamedTemporaryFile", spy)
+    index.ingest_folder("data/boe_samples")
+    index.ingest_folder("data/boe_samples")
+    assert len(names) == 2 and names[0] != names[1]
+    idx = tmp_path / "store/index"
+    assert [p.name for p in idx.iterdir()] == ["chunks.json"]
+
+
+def test_prod_compose_forces_production_and_requires_api_key():
+    from pathlib import Path
+    compose = Path("docker-compose.prod.yml").read_text(encoding="utf-8")
+    assert "APP_ENV: production" in compose
+    assert "${RAG_API_KEY:?" in compose
