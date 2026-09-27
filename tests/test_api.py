@@ -56,3 +56,15 @@ def test_ingest_non_ascii_api_key_is_401_not_500(monkeypatch):
     c=TestClient(app, raise_server_exceptions=False)
     r=c.post('/ingest', json={}, headers={'x-api-key': b'clave-\xc3\xb1'})
     assert r.status_code == 401
+
+
+def test_ingest_accepts_correct_non_ascii_api_key(tmp_path, monkeypatch):
+    from app.main import _api_key_matches
+    monkeypatch.setenv('STORAGE_DIR', str(tmp_path))
+    monkeypatch.setenv('RAG_API_KEY', 'clave-ñ')
+    c=TestClient(app, raise_server_exceptions=False)
+    ok=c.post('/ingest', json={'folder': 'data/boe_samples'}, headers={'x-api-key': b'clave-\xc3\xb1'})
+    assert ok.status_code == 200
+    bad=c.post('/ingest', json={'folder': 'data/boe_samples'}, headers={'x-api-key': b'clave-n'})
+    assert bad.status_code == 401
+    assert _api_key_matches('Ā', 'clave-ñ') is False

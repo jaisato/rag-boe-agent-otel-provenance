@@ -26,11 +26,20 @@ def healthz(): return {"status":"ok"}
 @app.get("/metrics")
 def metrics(): return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
+def _api_key_matches(received: str, expected: str) -> bool:
+    # Starlette decodifica las cabeceras como latin-1: `encode("latin-1")` recupera
+    # los bytes originales, que se comparan con la clave configurada en UTF-8.
+    # compare_digest(str, str) lanzaba TypeError con no-ASCII (500 en vez de 401).
+    try:
+        raw = received.encode("latin-1")
+    except UnicodeEncodeError:
+        return False
+    return secrets.compare_digest(raw, expected.encode("utf-8"))
+
 def _require_admin(x_api_key: str | None) -> None:
     expected = os.getenv("RAG_API_KEY")
     if expected:
-        # Comparar bytes: compare_digest(str, str) lanza TypeError con no-ASCII (500 en vez de 401).
-        if x_api_key is None or not secrets.compare_digest(x_api_key.encode("utf-8"), expected.encode("utf-8")):
+        if x_api_key is None or not _api_key_matches(x_api_key, expected):
             raise HTTPException(status_code=401, detail="invalid api key")
     elif os.getenv("APP_ENV") != "local":
         # Fail-closed: /ingest reescribe el índice; sin clave solo se permite en local.
