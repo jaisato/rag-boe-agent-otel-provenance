@@ -38,7 +38,10 @@ def ingest_folder(folder: str):
             docs.append({"boe_id":d["boe_id"],"title":d["title"],"url":d["url"],"chunk_id":i,"text":ch,"chunk_sha256":sha(ch),"embedding":embed(ch)})
     out=storage_dir()/"index"/"chunks.json"
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps(docs, ensure_ascii=False, indent=2), encoding="utf-8")
+    # Escritura atómica: un /ask concurrente nunca lee un índice a medio escribir.
+    tmp=out.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(docs, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(tmp, out)
     return len(docs)
 
 def load_index():

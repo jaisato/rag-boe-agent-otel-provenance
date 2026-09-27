@@ -1,8 +1,8 @@
-import os, time
+import os, secrets, time
 from pathlib import Path
-from fastapi import FastAPI
+from fastapi import FastAPI, Header, HTTPException
 from fastapi.responses import Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from prometheus_client import generate_latest, CONTENT_TYPE_LATEST
 from opentelemetry import trace
 from .observability import setup_otel, RAG_REQUESTS, RAG_LATENCY, RAG_RETRIEVED, CITATIONS_MISSING
@@ -14,8 +14,8 @@ app=FastAPI(title="RAG BOE Agent OTEL Provenance", version="1.0.0")
 tracer=setup_otel(app)
 
 class AskRequest(BaseModel):
-    q: str
-    k: int = 5
+    q: str = Field(min_length=1, max_length=2000)
+    k: int = Field(default=5, ge=1, le=20)
 
 class IngestRequest(BaseModel):
     folder: str = "data/boe_samples"
@@ -26,9 +26,31 @@ def healthz(): return {"status":"ok"}
 @app.get("/metrics")
 def metrics(): return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
+def _require_admin(x_api_key: str | None) -> None:
+    expected = os.getenv("RAG_API_KEY")
+    if expected:
+        if x_api_key is None or not secrets.compare_digest(x_api_key, expected):
+            raise HTTPException(status_code=401, detail="invalid api key")
+    elif os.getenv("APP_ENV") != "local":
+        # Fail-closed: /ingest reescribe el índice; sin clave solo se permite en local.
+        raise HTTPException(status_code=403, detail="RAG_API_KEY not configured")
+
+def _resolve_ingest_folder(folder: str) -> Path:
+    # Evita path traversal: la API solo puede ingerir dentro de INGEST_ROOT.
+    root = Path(os.getenv("INGEST_ROOT", "data")).resolve()
+    target = Path(folder).resolve()
+    if not target.is_relative_to(root):
+        raise HTTPException(status_code=400, detail="folder fuera de INGEST_ROOT")
+    return target
+
 @app.post("/ingest")
-def ingest(req: IngestRequest):
-    n=ingest_folder(req.folder)
+def ingest(req: IngestRequest, x_api_key: str | None = Header(default=None)):
+    _require_admin(x_api_key)
+    folder = _resolve_ingest_folder(req.folder)
+    try:
+        n=ingest_folder(str(folder))
+    except (FileNotFoundError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     return {"indexed_chunks": n}
 
 @app.post("/ask")

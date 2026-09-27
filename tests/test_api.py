@@ -9,3 +9,43 @@ def test_healthz():
 def test_ingest_folder(tmp_path, monkeypatch):
     monkeypatch.setenv('STORAGE_DIR', str(tmp_path))
     assert ingest_folder('data/boe_samples') >= 2
+
+
+def test_ingest_rejects_path_outside_root(tmp_path, monkeypatch):
+    monkeypatch.setenv('STORAGE_DIR', str(tmp_path))
+    monkeypatch.setenv('APP_ENV', 'local')
+    monkeypatch.delenv('RAG_API_KEY', raising=False)
+    c=TestClient(app)
+    r=c.post('/ingest', json={'folder': '/etc'})
+    assert r.status_code == 400
+    r=c.post('/ingest', json={'folder': 'data/../..'})
+    assert r.status_code == 400
+    r=c.post('/ingest', json={'folder': 'data/boe_samples'})
+    assert r.status_code == 200 and r.json()['indexed_chunks'] >= 2
+
+
+def test_ingest_requires_key_outside_local(monkeypatch):
+    monkeypatch.setenv('APP_ENV', 'prod')
+    monkeypatch.delenv('RAG_API_KEY', raising=False)
+    c=TestClient(app)
+    assert c.post('/ingest', json={}).status_code == 403
+    monkeypatch.setenv('RAG_API_KEY', 'k')
+    assert c.post('/ingest', json={}, headers={'x-api-key': 'bad'}).status_code == 401
+
+
+def test_ask_bounds_k(monkeypatch):
+    c=TestClient(app)
+    assert c.post('/ask', json={'q': 'ley', 'k': -1}).status_code == 422
+    assert c.post('/ask', json={'q': 'ley', 'k': 10**6}).status_code == 422
+
+
+def test_provenance_zip_sanitizes_names(tmp_path):
+    import zipfile
+    from app.provenance import create_zip
+    chunk={'boe_id': '../../evil', 'chunk_sha256': 'a'*64, 'text': 'x'}
+    z1=create_zip(tmp_path, 'q', 'a', [], [chunk], 'no-trace', {})
+    z2=create_zip(tmp_path, 'q', 'a', [], [chunk], 'no-trace', {})
+    assert z1 != z2
+    names=zipfile.ZipFile(z1).namelist()
+    assert all('..' not in n.split('/') and not n.startswith('/') for n in names)
+    assert any(n.startswith('chunks/') and n.count('/') == 1 for n in names)

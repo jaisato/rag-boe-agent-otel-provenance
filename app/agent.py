@@ -9,10 +9,16 @@ async def mcp_search(query: str):
     with tracer.start_as_current_span("agent.mcp_search") as span:
         span.set_attribute("mcp.url", url)
         try:
+            headers={}
+            if os.getenv("MCP_API_KEY"):
+                headers["x-api-key"]=os.environ["MCP_API_KEY"]
             async with httpx.AsyncClient(timeout=3) as client:
-                r=await client.post(url, json=payload)
+                r=await client.post(url, json=payload, headers=headers)
                 r.raise_for_status()
-                return {"available": True, "data": r.json().get("result",{}).get("data",[])}
+                body=r.json()
+                if body.get("error"):
+                    return {"available": False, "error": body["error"].get("message", "mcp error"), "data": []}
+                return {"available": True, "data": body.get("result",{}).get("data",[])}
         except Exception as exc:
             span.record_exception(exc)
             return {"available": False, "error": str(exc), "data": []}
