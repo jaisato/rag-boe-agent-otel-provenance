@@ -66,3 +66,34 @@ def test_failed_index_write_leaves_no_temp_file(tmp_path, monkeypatch):
     with pytest.raises(OSError):
         index.ingest_folder("data/boe_samples")
     assert list((tmp_path / "store/index").iterdir()) == []
+
+
+def test_file_swapped_for_external_symlink_after_check_is_rejected(tmp_path, monkeypatch):
+    import json
+    import os
+
+    import pytest
+
+    from app import index
+    if not hasattr(os, "symlink"):
+        pytest.skip("sin symlinks")
+    monkeypatch.setenv("STORAGE_DIR", str(tmp_path / "store"))
+    root = tmp_path / "data"
+    root.mkdir()
+    doc = root / "a.json"
+    doc.write_text(json.dumps({"boe_id": "x", "title": "t", "url": "u", "text": "Artículo 1. ok"}))
+    secret = tmp_path / "secret.json"
+    secret.write_text(json.dumps({"boe_id": "s", "title": "t", "url": "u", "text": "Artículo 1. secreto"}))
+    real_open = os.open
+
+    def swap_then_open(path, flags, *args, **kwargs):
+        # Carrera: tras validar la ruta, el fichero pasa a ser un enlace externo.
+        if str(path) == str(doc.resolve()):
+            doc.unlink()
+            doc.symlink_to(secret)
+        return real_open(path, flags, *args, **kwargs)
+
+    monkeypatch.setattr(index.os, "open", swap_then_open)
+    with pytest.raises(ValueError):
+        index.ingest_folder(str(root), allowed_root=root)
+    assert not (tmp_path / "store/index/chunks.json").exists()

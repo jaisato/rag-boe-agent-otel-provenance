@@ -1,4 +1,4 @@
-import hashlib, json, math, re, os, tempfile
+import hashlib, json, math, re, os, stat, tempfile
 from pathlib import Path
 
 DIM = 64
@@ -24,6 +24,33 @@ def split_chunks(text: str) -> list[str]:
     parts = re.split(r"(?=Artículo \d+\.)|(?=Disposición )", text)
     return [p.strip() for p in parts if p.strip()]
 
+def _read_confined(path: Path, root: Path | None) -> str:
+    """Lee `path` una sola vez; con `root`, solo si sigue confinado en él.
+
+    Un *.json que es (o pasa a ser) enlace simbólico hacia fuera de la raíz no se
+    sigue: se comprueba la ruta resuelta, se abre con O_NOFOLLOW y se verifica la
+    ruta real del descriptor abierto (/proc/self/fd en Linux, que también detecta
+    un directorio padre cambiado por un enlace) antes de leer del propio fd.
+    """
+    if root is None:
+        return path.read_text(encoding="utf-8")
+    resolved = path.resolve()
+    if not resolved.is_relative_to(root):
+        raise ValueError(f"{path.name} apunta fuera del directorio permitido")
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
+    try:
+        fd = os.open(resolved, flags)
+    except OSError as exc:
+        # ELOOP: el fichero se cambió por un enlace simbólico tras la comprobación.
+        raise ValueError(f"{path.name} no se puede abrir de forma segura: {exc}") from exc
+    with os.fdopen(fd, "rb") as handle:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ValueError(f"{path.name} no es un fichero regular")
+        fd_link = Path(f"/proc/self/fd/{fd}")
+        if fd_link.is_symlink() and not Path(os.readlink(fd_link)).is_relative_to(root):
+            raise ValueError(f"{path.name} apunta fuera del directorio permitido")
+        return handle.read().decode("utf-8")
+
 def ingest_folder(folder: str, allowed_root: str | Path | None = None):
     source = Path(folder)
     if not source.is_dir():
@@ -34,11 +61,7 @@ def ingest_folder(folder: str, allowed_root: str | Path | None = None):
     docs=[]
     root = Path(allowed_root).resolve() if allowed_root is not None else None
     for p in files:
-        # Un *.json que es enlace simbólico hacia fuera de la raíz permitida no se sigue.
-        resolved = p.resolve()
-        if root is not None and not resolved.is_relative_to(root):
-            raise ValueError(f"{p.name} apunta fuera del directorio permitido")
-        d=json.loads(resolved.read_text(encoding="utf-8"))
+        d=json.loads(_read_confined(p, root))
         for i,ch in enumerate(split_chunks(d["text"])):
             docs.append({"boe_id":d["boe_id"],"title":d["title"],"url":d["url"],"chunk_id":i,"text":ch,"chunk_sha256":sha(ch),"embedding":embed(ch)})
     out=storage_dir()/"index"/"chunks.json"
