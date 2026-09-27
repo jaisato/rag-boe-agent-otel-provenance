@@ -24,7 +24,7 @@ def split_chunks(text: str) -> list[str]:
     parts = re.split(r"(?=Artículo \d+\.)|(?=Disposición )", text)
     return [p.strip() for p in parts if p.strip()]
 
-def ingest_folder(folder: str):
+def ingest_folder(folder: str, allowed_root: str | Path | None = None):
     source = Path(folder)
     if not source.is_dir():
         raise FileNotFoundError(f"No existe el directorio de ingesta: {folder}")
@@ -32,8 +32,13 @@ def ingest_folder(folder: str):
     if not files:
         raise ValueError("El directorio no contiene documentos JSON")
     docs=[]
+    root = Path(allowed_root).resolve() if allowed_root is not None else None
     for p in files:
-        d=json.loads(p.read_text(encoding="utf-8"))
+        # Un *.json que es enlace simbólico hacia fuera de la raíz permitida no se sigue.
+        resolved = p.resolve()
+        if root is not None and not resolved.is_relative_to(root):
+            raise ValueError(f"{p.name} apunta fuera del directorio permitido")
+        d=json.loads(resolved.read_text(encoding="utf-8"))
         for i,ch in enumerate(split_chunks(d["text"])):
             docs.append({"boe_id":d["boe_id"],"title":d["title"],"url":d["url"],"chunk_id":i,"text":ch,"chunk_sha256":sha(ch),"embedding":embed(ch)})
     out=storage_dir()/"index"/"chunks.json"

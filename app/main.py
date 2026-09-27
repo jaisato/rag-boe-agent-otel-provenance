@@ -45,9 +45,12 @@ def _require_admin(x_api_key: str | None) -> None:
         # Fail-closed: /ingest reescribe el índice; sin clave solo se permite en local.
         raise HTTPException(status_code=403, detail="RAG_API_KEY not configured")
 
+def _ingest_root() -> Path:
+    return Path(os.getenv("INGEST_ROOT", "data")).resolve()
+
 def _resolve_ingest_folder(folder: str) -> Path:
     # Evita path traversal: la API solo puede ingerir dentro de INGEST_ROOT.
-    root = Path(os.getenv("INGEST_ROOT", "data")).resolve()
+    root = _ingest_root()
     target = Path(folder).resolve()
     if not target.is_relative_to(root):
         raise HTTPException(status_code=400, detail="folder fuera de INGEST_ROOT")
@@ -58,7 +61,7 @@ def ingest(req: IngestRequest, x_api_key: str | None = Header(default=None)):
     _require_admin(x_api_key)
     folder = _resolve_ingest_folder(req.folder)
     try:
-        n=ingest_folder(str(folder))
+        n=ingest_folder(str(folder), allowed_root=_ingest_root())
     except (FileNotFoundError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return {"indexed_chunks": n}

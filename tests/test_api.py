@@ -68,3 +68,25 @@ def test_ingest_accepts_correct_non_ascii_api_key(tmp_path, monkeypatch):
     bad=c.post('/ingest', json={'folder': 'data/boe_samples'}, headers={'x-api-key': b'clave-n'})
     assert bad.status_code == 401
     assert _api_key_matches('Ā', 'clave-ñ') is False
+
+
+def test_ingest_rejects_symlink_escaping_ingest_root(tmp_path, monkeypatch):
+    import json
+    import os
+
+    import pytest
+    if not hasattr(os, 'symlink'):
+        pytest.skip('sin symlinks')
+    root = tmp_path / 'data'
+    docs = root / 'docs'
+    docs.mkdir(parents=True)
+    secret = tmp_path / 'secret.json'
+    secret.write_text(json.dumps({'boe_id': 'x', 'title': 't', 'url': 'u', 'text': 'Artículo 1. secreto'}))
+    (docs / 'leak.json').symlink_to(secret)
+    monkeypatch.setenv('INGEST_ROOT', str(root))
+    monkeypatch.setenv('STORAGE_DIR', str(tmp_path / 'store'))
+    monkeypatch.setenv('RAG_API_KEY', 'k')
+    c=TestClient(app)
+    r=c.post('/ingest', json={'folder': str(docs)}, headers={'x-api-key': 'k'})
+    assert r.status_code == 400
+    assert not (tmp_path / 'store/index/chunks.json').exists()
