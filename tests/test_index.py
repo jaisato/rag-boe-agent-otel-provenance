@@ -23,3 +23,77 @@ def test_invalid_ingestion_cannot_erase_existing_index(tmp_path, monkeypatch):
     with pytest.raises(ValueError):
         ingest_folder(str(empty))
     assert saved.read_text() == '[{"existing": true}]'
+
+
+def test_ingest_uses_unique_temp_file_per_write(tmp_path, monkeypatch):
+    import tempfile
+
+    from app import index
+    monkeypatch.setenv("STORAGE_DIR", str(tmp_path / "store"))
+    names = []
+    real = tempfile.NamedTemporaryFile
+
+    def spy(*args, **kwargs):
+        fh = real(*args, **kwargs)
+        names.append(fh.name)
+        return fh
+
+    monkeypatch.setattr(index.tempfile, "NamedTemporaryFile", spy)
+    index.ingest_folder("data/boe_samples")
+    index.ingest_folder("data/boe_samples")
+    assert len(names) == 2 and names[0] != names[1]
+    idx = tmp_path / "store/index"
+    assert [p.name for p in idx.iterdir()] == ["chunks.json"]
+
+
+def test_prod_compose_forces_production_and_requires_api_key():
+    from pathlib import Path
+    compose = Path("docker-compose.prod.yml").read_text(encoding="utf-8")
+    assert "APP_ENV: production" in compose
+    assert "${RAG_API_KEY:?" in compose
+
+
+def test_failed_index_write_leaves_no_temp_file(tmp_path, monkeypatch):
+    import pytest
+
+    from app import index
+    monkeypatch.setenv("STORAGE_DIR", str(tmp_path / "store"))
+
+    def boom(*args, **kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(index.json, "dumps", boom)
+    with pytest.raises(OSError):
+        index.ingest_folder("data/boe_samples")
+    assert list((tmp_path / "store/index").iterdir()) == []
+
+
+def test_file_swapped_for_external_symlink_after_check_is_rejected(tmp_path, monkeypatch):
+    import json
+    import os
+
+    import pytest
+
+    from app import index
+    if not hasattr(os, "symlink"):
+        pytest.skip("sin symlinks")
+    monkeypatch.setenv("STORAGE_DIR", str(tmp_path / "store"))
+    root = tmp_path / "data"
+    root.mkdir()
+    doc = root / "a.json"
+    doc.write_text(json.dumps({"boe_id": "x", "title": "t", "url": "u", "text": "Artículo 1. ok"}))
+    secret = tmp_path / "secret.json"
+    secret.write_text(json.dumps({"boe_id": "s", "title": "t", "url": "u", "text": "Artículo 1. secreto"}))
+    real_open = os.open
+
+    def swap_then_open(path, flags, *args, **kwargs):
+        # Carrera: tras validar la ruta, el fichero pasa a ser un enlace externo.
+        if str(path) == str(doc.resolve()):
+            doc.unlink()
+            doc.symlink_to(secret)
+        return real_open(path, flags, *args, **kwargs)
+
+    monkeypatch.setattr(index.os, "open", swap_then_open)
+    with pytest.raises(ValueError):
+        index.ingest_folder(str(root), allowed_root=root)
+    assert not (tmp_path / "store/index/chunks.json").exists()

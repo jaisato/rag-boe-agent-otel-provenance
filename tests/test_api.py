@@ -9,3 +9,84 @@ def test_healthz():
 def test_ingest_folder(tmp_path, monkeypatch):
     monkeypatch.setenv('STORAGE_DIR', str(tmp_path))
     assert ingest_folder('data/boe_samples') >= 2
+
+
+def test_ingest_rejects_path_outside_root(tmp_path, monkeypatch):
+    monkeypatch.setenv('STORAGE_DIR', str(tmp_path))
+    monkeypatch.setenv('APP_ENV', 'local')
+    monkeypatch.delenv('RAG_API_KEY', raising=False)
+    c=TestClient(app)
+    r=c.post('/ingest', json={'folder': '/etc'})
+    assert r.status_code == 400
+    r=c.post('/ingest', json={'folder': 'data/../..'})
+    assert r.status_code == 400
+    r=c.post('/ingest', json={'folder': 'data/boe_samples'})
+    assert r.status_code == 200 and r.json()['indexed_chunks'] >= 2
+
+
+def test_ingest_requires_key_outside_local(monkeypatch):
+    monkeypatch.setenv('APP_ENV', 'prod')
+    monkeypatch.delenv('RAG_API_KEY', raising=False)
+    c=TestClient(app)
+    assert c.post('/ingest', json={}).status_code == 403
+    monkeypatch.setenv('RAG_API_KEY', 'k')
+    assert c.post('/ingest', json={}, headers={'x-api-key': 'bad'}).status_code == 401
+
+
+def test_ask_bounds_k(monkeypatch):
+    c=TestClient(app)
+    assert c.post('/ask', json={'q': 'ley', 'k': -1}).status_code == 422
+    assert c.post('/ask', json={'q': 'ley', 'k': 10**6}).status_code == 422
+
+
+def test_provenance_zip_sanitizes_names(tmp_path):
+    import zipfile
+    from app.provenance import create_zip
+    chunk={'boe_id': '../../evil', 'chunk_sha256': 'a'*64, 'text': 'x'}
+    z1=create_zip(tmp_path, 'q', 'a', [], [chunk], 'no-trace', {})
+    z2=create_zip(tmp_path, 'q', 'a', [], [chunk], 'no-trace', {})
+    assert z1 != z2
+    names=zipfile.ZipFile(z1).namelist()
+    assert all('..' not in n.split('/') and not n.startswith('/') for n in names)
+    assert any(n.startswith('chunks/') and n.count('/') == 1 for n in names)
+
+
+def test_ingest_non_ascii_api_key_is_401_not_500(monkeypatch):
+    monkeypatch.setenv('RAG_API_KEY', 'k')
+    c=TestClient(app, raise_server_exceptions=False)
+    r=c.post('/ingest', json={}, headers={'x-api-key': b'clave-\xc3\xb1'})
+    assert r.status_code == 401
+
+
+def test_ingest_accepts_correct_non_ascii_api_key(tmp_path, monkeypatch):
+    from app.main import _api_key_matches
+    monkeypatch.setenv('STORAGE_DIR', str(tmp_path))
+    monkeypatch.setenv('RAG_API_KEY', 'clave-ñ')
+    c=TestClient(app, raise_server_exceptions=False)
+    ok=c.post('/ingest', json={'folder': 'data/boe_samples'}, headers={'x-api-key': b'clave-\xc3\xb1'})
+    assert ok.status_code == 200
+    bad=c.post('/ingest', json={'folder': 'data/boe_samples'}, headers={'x-api-key': b'clave-n'})
+    assert bad.status_code == 401
+    assert _api_key_matches('Ā', 'clave-ñ') is False
+
+
+def test_ingest_rejects_symlink_escaping_ingest_root(tmp_path, monkeypatch):
+    import json
+    import os
+
+    import pytest
+    if not hasattr(os, 'symlink'):
+        pytest.skip('sin symlinks')
+    root = tmp_path / 'data'
+    docs = root / 'docs'
+    docs.mkdir(parents=True)
+    secret = tmp_path / 'secret.json'
+    secret.write_text(json.dumps({'boe_id': 'x', 'title': 't', 'url': 'u', 'text': 'Artículo 1. secreto'}))
+    (docs / 'leak.json').symlink_to(secret)
+    monkeypatch.setenv('INGEST_ROOT', str(root))
+    monkeypatch.setenv('STORAGE_DIR', str(tmp_path / 'store'))
+    monkeypatch.setenv('RAG_API_KEY', 'k')
+    c=TestClient(app)
+    r=c.post('/ingest', json={'folder': str(docs)}, headers={'x-api-key': 'k'})
+    assert r.status_code == 400
+    assert not (tmp_path / 'store/index/chunks.json').exists()
