@@ -1,11 +1,12 @@
 import os
-from prometheus_client import Counter, Histogram, Gauge
+
 from opentelemetry import trace
+from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import OTLPSpanExporter
+from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor, ConsoleSpanExporter
-from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import OTLPSpanExporter
-from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
+from prometheus_client import Counter, Gauge, Histogram
 
 RAG_REQUESTS = Counter("rag_requests_total", "Total RAG requests", ["status"])
 RAG_LATENCY = Histogram("rag_latency_seconds", "RAG latency")

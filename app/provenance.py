@@ -1,6 +1,12 @@
-import json, re, uuid, zipfile, time
+import json
+import re
+import time
+import uuid
+import zipfile
 from pathlib import Path
+
 from opentelemetry import trace
+
 tracer=trace.get_tracer(__name__)
 
 def create_zip(storage: Path, q: str, answer: str, citations: list, chunks: list, trace_id: str, mcp: dict):

@@ -1,6 +1,8 @@
 from fastapi.testclient import TestClient
-from app.main import app
+
 from app.index import ingest_folder
+from app.main import app
+
 
 def test_healthz():
     c=TestClient(app)
@@ -41,6 +43,7 @@ def test_ask_bounds_k(monkeypatch):
 
 def test_provenance_zip_sanitizes_names(tmp_path):
     import zipfile
+
     from app.provenance import create_zip
     chunk={'boe_id': '../../evil', 'chunk_sha256': 'a'*64, 'text': 'x'}
     z1=create_zip(tmp_path, 'q', 'a', [], [chunk], 'no-trace', {})

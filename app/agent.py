@@ -1,5 +1,8 @@
-import os, httpx
+import os
+
+import httpx
 from opentelemetry import trace
+
 tracer = trace.get_tracer(__name__)
 
 async def mcp_search(query: str):
@@ -19,7 +22,7 @@ async def mcp_search(query: str):
                 if body.get("error"):
                     return {"available": False, "error": body["error"].get("message", "mcp error"), "data": []}
                 return {"available": True, "data": body.get("result",{}).get("data",[])}
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001  # MCP es opcional: cualquier fallo queda en el span y degrada a available=False
             span.record_exception(exc)
             return {"available": False, "error": str(exc), "data": []}
 
