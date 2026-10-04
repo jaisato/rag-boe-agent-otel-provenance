@@ -1,4 +1,5 @@
-from app.index import embed, split_chunks, sha
+from app.index import embed, sha, split_chunks
+
 
 def test_embed_dim():
     assert len(embed("contrato administrativo")) == 64
@@ -11,6 +12,7 @@ def test_split_and_hash():
 
 def test_invalid_ingestion_cannot_erase_existing_index(tmp_path, monkeypatch):
     import pytest
+
     from app.index import ingest_folder
     monkeypatch.setenv("STORAGE_DIR", str(tmp_path / "store"))
     saved = tmp_path / "store/index/chunks.json"

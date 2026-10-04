@@ -1,4 +1,10 @@
-import hashlib, json, math, re, os, stat, tempfile
+import hashlib
+import json
+import math
+import os
+import re
+import stat
+import tempfile
 from pathlib import Path
 
 DIM = 64
@@ -88,7 +94,7 @@ def load_index():
 
 def retrieve(q: str, k: int=5):
     qv=embed(q); docs=load_index()
-    terms=set(t for t in re.findall(r"\w+", q.lower()) if len(t)>2)
+    terms={t for t in re.findall(r"\w+", q.lower()) if len(t)>2}
     scored=[]
     for d in docs:
         lex=sum(d["text"].lower().count(t) for t in terms)

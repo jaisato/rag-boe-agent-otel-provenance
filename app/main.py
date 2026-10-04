@@ -1,13 +1,23 @@
-import os, secrets, time
+import os
+import secrets
+import time
 from pathlib import Path
+
 from fastapi import FastAPI, Header, HTTPException
 from fastapi.responses import Response
-from pydantic import BaseModel, Field
-from prometheus_client import generate_latest, CONTENT_TYPE_LATEST
 from opentelemetry import trace
-from .observability import setup_otel, RAG_REQUESTS, RAG_LATENCY, RAG_RETRIEVED, CITATIONS_MISSING
-from .index import retrieve, ingest_folder, storage_dir
+from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
+from pydantic import BaseModel, Field
+
 from .agent import mcp_search, synthesize_answer
+from .index import ingest_folder, retrieve, storage_dir
+from .observability import (
+    CITATIONS_MISSING,
+    RAG_LATENCY,
+    RAG_REQUESTS,
+    RAG_RETRIEVED,
+    setup_otel,
+)
 from .provenance import create_zip
 
 app=FastAPI(title="RAG BOE Agent OTEL Provenance", version="1.0.0")
