@@ -17,12 +17,12 @@ jobs:
     with:
       python-versions: '["3.11"]'
       # No hay pyproject.toml: se instala requirements.txt (pytest ya está en él).
-      install-command: pip install -r requirements.txt
-      # ruff sigue siendo informativo, como el `continue-on-error: true` anterior: el
-      # reutilizable no permite omitir el job de lint, así que se le pasa --exit-zero
-      # (imprime los avisos sin fallar). Cuando la baseline esté limpia, basta con
-      # dejar `ruff-paths: .` para que el lint pase a ser bloqueante.
-      ruff-paths: "--exit-zero ."
+      # ruff va fijado porque el lint es bloqueante: una versión nueva con reglas
+      # nuevas no debe romper el CI por sorpresa.
+      install-command: pip install -r requirements.txt ruff==0.16.10
+      # Lint bloqueante con las reglas por defecto de ruff; la única excepción es
+      # un `# noqa: BLE001` con su motivo en app/agent.py.
+      ruff-paths: .
       # ruff format --check no formaba parte del CI anterior.
       ruff-format: false
       # Los tests importan `app` desde la raíz (antes: python -m pytest -q).
