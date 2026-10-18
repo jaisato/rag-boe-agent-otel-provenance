@@ -8,6 +8,7 @@ from fastapi.responses import Response
 from opentelemetry import trace
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 
 from .agent import mcp_search, synthesize_answer
 from .index import ingest_folder, retrieve, storage_dir
@@ -82,8 +83,12 @@ async def ask(req: AskRequest):
     with tracer.start_as_current_span("rag.ask") as span:
         span.set_attribute("rag.question", req.q)
         try:
+            # retrieve() lee y puntúa todo el índice y create_zip() escribe en disco:
+            # ambos son síncronos y, llamados tal cual desde este endpoint async,
+            # bloqueaban el event loop (y con él /healthz, /metrics y el resto de
+            # peticiones) durante cada consulta.
             with tracer.start_as_current_span("rag.retrieve"):
-                chunks=retrieve(req.q, req.k)
+                chunks=await run_in_threadpool(retrieve, req.q, req.k)
             RAG_RETRIEVED.set(len(chunks))
             with tracer.start_as_current_span("rag.rerank"):
                 chunks=sorted(chunks, key=lambda c:c["score"], reverse=True)
@@ -92,7 +97,7 @@ async def ask(req: AskRequest):
             if not citations: CITATIONS_MISSING.inc()
             ctx=trace.get_current_span().get_span_context()
             trace_id=format(ctx.trace_id, "032x") if ctx.trace_id else "no-trace"
-            zp=create_zip(storage_dir(), req.q, answer, citations, chunks, trace_id, mcp)
+            zp=await run_in_threadpool(create_zip, storage_dir(), req.q, answer, citations, chunks, trace_id, mcp)
             RAG_REQUESTS.labels(status="ok").inc()
             return {"answer":answer,"trace_id":trace_id,"citations":citations,"provenance_zip":zp}
         except Exception as exc:

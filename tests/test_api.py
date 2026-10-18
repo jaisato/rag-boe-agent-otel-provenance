@@ -54,6 +54,20 @@ def test_provenance_zip_sanitizes_names(tmp_path):
     assert any(n.startswith('chunks/') and n.count('/') == 1 for n in names)
 
 
+def test_provenance_zips_are_capped(tmp_path, monkeypatch):
+    import os
+
+    from app.provenance import create_zip
+    monkeypatch.setenv('PROVENANCE_MAX_FILES', '3')
+    paths=[]
+    for i in range(5):
+        p=create_zip(tmp_path, 'q', 'a', [], [], 'no-trace', {})
+        os.utime(p, (1_000_000 + i, 1_000_000 + i))
+        paths.append(p)
+    left=sorted(str(p) for p in (tmp_path / 'provenance').glob('resp_*.zip'))
+    assert left == sorted(paths[-3:])
+
+
 def test_ingest_non_ascii_api_key_is_401_not_500(monkeypatch):
     monkeypatch.setenv('RAG_API_KEY', 'k')
     c=TestClient(app, raise_server_exceptions=False)

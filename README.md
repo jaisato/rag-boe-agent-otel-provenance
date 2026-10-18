@@ -86,7 +86,7 @@ docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
 Recomendado en producción:
 
 - Proxy Caddy/Nginx con TLS.
-- Volumen persistente para `storage/`.
+- Volumen persistente para `storage/`. Solo se conservan los `PROVENANCE_MAX_FILES` ZIP de procedencia más recientes (1000 por defecto): `/ask` es público y, sin tope, cada pregunta ocupaba disco para siempre.
 - Sustituir embeddings deterministas por `BAAI/bge-m3` o `intfloat/multilingual-e5-small`.
 - Sustituir generación extractiva por modelo servido en vLLM/TGI.
 - Añadir autenticación, rate limiting y límites de tamaño de ingesta.
