@@ -56,6 +56,12 @@ def _require_admin(x_api_key: str | None) -> None:
         # Fail-closed: /ingest reescribe el índice; sin clave solo se permite en local.
         raise HTTPException(status_code=403, detail="RAG_API_KEY not configured")
 
+
+def _require_api_key_if_set(x_api_key: str | None) -> None:
+    expected = os.getenv("RAG_API_KEY")
+    if expected and (x_api_key is None or not _api_key_matches(x_api_key, expected)):
+        raise HTTPException(status_code=401, detail="invalid api key")
+
 def _ingest_root() -> Path:
     return Path(os.getenv("INGEST_ROOT", "data")).resolve()
 
@@ -78,10 +84,12 @@ def ingest(req: IngestRequest, x_api_key: str | None = Header(default=None)):
     return {"indexed_chunks": n}
 
 @app.post("/ask")
-async def ask(req: AskRequest):
+async def ask(req: AskRequest, x_api_key: str | None = Header(default=None)):
+    _require_api_key_if_set(x_api_key)
     start=time.perf_counter()
     with tracer.start_as_current_span("rag.ask") as span:
-        span.set_attribute("rag.question", req.q)
+        span.set_attribute("rag.question.length", len(req.q))
+        span.set_attribute("rag.top_k", req.k)
         try:
             # retrieve() lee y puntúa todo el índice y create_zip() escribe en disco:
             # ambos son síncronos y, llamados tal cual desde este endpoint async,
