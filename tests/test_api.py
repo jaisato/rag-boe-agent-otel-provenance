@@ -107,3 +107,14 @@ def test_ingest_rejects_symlink_escaping_ingest_root(tmp_path, monkeypatch):
     r=c.post('/ingest', json={'folder': str(docs)}, headers={'x-api-key': 'k'})
     assert r.status_code == 400
     assert not (tmp_path / 'store/index/chunks.json').exists()
+
+
+def test_ask_requires_api_key_when_configured_and_redacts_question_from_spans(monkeypatch):
+    from pathlib import Path
+
+    monkeypatch.setenv('RAG_API_KEY', 'secret-ask')
+    c = TestClient(app)
+    assert c.post('/ask', json={'q': 'consulta con DNI 12345678Z'}).status_code == 401
+    source = Path('app/main.py').read_text(encoding='utf-8')
+    assert 'set_attribute("rag.question"' not in source
+    assert 'set_attribute("rag.question.length"' in source
