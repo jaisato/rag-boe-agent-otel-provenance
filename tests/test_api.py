@@ -118,3 +118,11 @@ def test_ask_requires_api_key_when_configured_and_redacts_question_from_spans(mo
     source = Path('app/main.py').read_text(encoding='utf-8')
     assert 'set_attribute("rag.question"' not in source
     assert 'set_attribute("rag.question.length"' in source
+
+
+def test_mcp_url_span_attribute_drops_credentials():
+    from app.agent import _safe_origin
+
+    assert _safe_origin("https://user:secret@mcp.example:8443/tool?token=abc") == "https://mcp.example:8443"
+    assert _safe_origin("http://host.docker.internal/mcp") == "http://host.docker.internal"
+    assert _safe_origin("http://[::1") == "invalid"

@@ -68,6 +68,9 @@ def ingest_folder(folder: str, allowed_root: str | Path | None = None):
     root = Path(allowed_root).resolve() if allowed_root is not None else None
     for p in files:
         d=json.loads(_read_confined(p, root))
+        # Un JSON sin los campos esperados era un KeyError (500 en /ingest).
+        if not isinstance(d, dict) or not all(isinstance(d.get(k), str) for k in ("boe_id","title","url","text")):
+            raise ValueError(f"{p.name} debe ser un objeto con boe_id, title, url y text (texto)")
         for i,ch in enumerate(split_chunks(d["text"])):
             docs.append({"boe_id":d["boe_id"],"title":d["title"],"url":d["url"],"chunk_id":i,"text":ch,"chunk_sha256":sha(ch),"embedding":embed(ch)})
     out=storage_dir()/"index"/"chunks.json"

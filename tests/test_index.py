@@ -99,3 +99,18 @@ def test_file_swapped_for_external_symlink_after_check_is_rejected(tmp_path, mon
     with pytest.raises(ValueError):
         index.ingest_folder(str(root), allowed_root=root)
     assert not (tmp_path / "store/index/chunks.json").exists()
+
+
+def test_ingest_rejects_json_without_required_fields(tmp_path, monkeypatch):
+    import pytest
+
+    from app.index import ingest_folder
+    monkeypatch.setenv("STORAGE_DIR", str(tmp_path / "store"))
+    src = tmp_path / "src"
+    src.mkdir()
+    (src / "bad.json").write_text('{"boe_id": "BOE-A-1", "text": "Artículo 1. x"}', encoding="utf-8")
+    with pytest.raises(ValueError, match="boe_id, title, url y text"):
+        ingest_folder(str(src))
+    (src / "bad.json").write_text('["no es un objeto"]', encoding="utf-8")
+    with pytest.raises(ValueError):
+        ingest_folder(str(src))

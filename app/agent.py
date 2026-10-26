@@ -5,12 +5,22 @@ from opentelemetry import trace
 
 tracer = trace.get_tracer(__name__)
 
+def _safe_origin(url: str) -> str:
+    """Solo esquema+host+puerto: la URL configurada puede llevar credenciales
+    (user:pass@ o ?token=) que no deben acabar en el backend de trazas."""
+    try:
+        parsed=httpx.URL(url)
+    except Exception:  # noqa: BLE001  # una URL inválida falla después, dentro del try del span
+        return "invalid"
+    port="" if parsed.port is None else f":{parsed.port}"
+    return f"{parsed.scheme}://{parsed.host}{port}"
+
 async def mcp_search(query: str):
     url=os.getenv("MCP_BOE_URL")
     if not url: return {"available": False, "data": []}
     payload={"jsonrpc":"2.0","id":"rag-agent","method":"tool.invoke","params":{"tool":"search_boedoc","input":{"query":query,"lang":"es"}}}
     with tracer.start_as_current_span("agent.mcp_search") as span:
-        span.set_attribute("mcp.url", url)
+        span.set_attribute("mcp.url", _safe_origin(url))
         try:
             headers={}
             if os.getenv("MCP_API_KEY"):
