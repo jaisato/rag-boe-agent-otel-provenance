@@ -109,15 +109,43 @@ def test_ingest_rejects_symlink_escaping_ingest_root(tmp_path, monkeypatch):
     assert not (tmp_path / 'store/index/chunks.json').exists()
 
 
-def test_ask_requires_api_key_when_configured_and_redacts_question_from_spans(monkeypatch):
-    from pathlib import Path
+def _indexed_client(tmp_path, monkeypatch):
+    monkeypatch.setenv('STORAGE_DIR', str(tmp_path))
+    monkeypatch.delenv('MCP_BOE_URL', raising=False)
+    ingest_folder('data/boe_samples')
+    return TestClient(app)
 
+
+def test_ask_is_closed_without_key_outside_local(tmp_path, monkeypatch):
+    c = _indexed_client(tmp_path, monkeypatch)
+    monkeypatch.delenv('RAG_API_KEY', raising=False)
+    monkeypatch.setenv('APP_ENV', 'production')
+    assert c.post('/ask', json={'q': 'plazo de recurso'}).status_code == 403
+    monkeypatch.setenv('APP_ENV', 'local')
+    assert c.post('/ask', json={'q': 'plazo de recurso'}).status_code == 200
+
+
+def test_ask_requires_api_key_when_configured_and_redacts_question_from_spans(tmp_path, monkeypatch):
+    from opentelemetry import trace
+    from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
+        InMemorySpanExporter,
+    )
+
+    exporter = InMemorySpanExporter()
+    trace.get_tracer_provider().add_span_processor(SimpleSpanProcessor(exporter))
+    c = _indexed_client(tmp_path, monkeypatch)
     monkeypatch.setenv('RAG_API_KEY', 'secret-ask')
-    c = TestClient(app)
-    assert c.post('/ask', json={'q': 'consulta con DNI 12345678Z'}).status_code == 401
-    source = Path('app/main.py').read_text(encoding='utf-8')
-    assert 'set_attribute("rag.question"' not in source
-    assert 'set_attribute("rag.question.length"' in source
+    pregunta = 'consulta con DNI 12345678Z sobre el plazo'
+    assert c.post('/ask', json={'q': pregunta}).status_code == 401
+    ok = c.post('/ask', json={'q': pregunta}, headers={'x-api-key': 'secret-ask'})
+    assert ok.status_code == 200
+    spans = exporter.get_finished_spans()
+    assert any(s.name == 'rag.ask' for s in spans)
+    # Ni la pregunta (puede llevar datos personales) ni la clave viajan en los spans
+    for span in spans:
+        blob = span.name + repr(dict(span.attributes or {})) + repr([dict(e.attributes or {}) for e in span.events])
+        assert '12345678Z' not in blob and 'secret-ask' not in blob
 
 
 def test_mcp_url_span_attribute_drops_credentials():
