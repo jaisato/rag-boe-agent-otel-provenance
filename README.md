@@ -81,15 +81,15 @@ cp .env.example .env.prod
 docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
 ```
 
-`docker-compose.prod.yml` fuerza `APP_ENV=production` (aunque `.env.prod` herede `APP_ENV=local` de `.env.example`) y se niega a arrancar si `RAG_API_KEY` está vacía, de modo que `/ingest` nunca queda sin autenticación en producción.
+`docker-compose.prod.yml` fuerza `APP_ENV=production` (aunque `.env.prod` herede `APP_ENV=local` de `.env.example`) y se niega a arrancar si `RAG_API_KEY` está vacía, de modo que ni `/ingest` ni `/ask` quedan sin autenticación en producción: fuera de `APP_ENV=local`, sin `RAG_API_KEY` los dos responden 403.
 
 Recomendado en producción:
 
 - Proxy Caddy/Nginx con TLS.
-- Volumen persistente para `storage/`. Solo se conservan los `PROVENANCE_MAX_FILES` ZIP de procedencia más recientes (1000 por defecto): `/ask` es público y, sin tope, cada pregunta ocupaba disco para siempre.
+- Volumen persistente para `storage/`. Solo se conservan los `PROVENANCE_MAX_FILES` ZIP de procedencia más recientes (1000 por defecto): `/ask` lo usa cualquier cliente con la clave (o cualquiera, en local sin clave) y, sin tope, cada pregunta ocupaba disco para siempre.
 - Sustituir embeddings deterministas por `BAAI/bge-m3` o `intfloat/multilingual-e5-small`.
 - Sustituir generación extractiva por modelo servido en vLLM/TGI.
-- Añadir autenticación, rate limiting y límites de tamaño de ingesta.
+- Añadir rate limiting y límites de tamaño de ingesta (la autenticación por `RAG_API_KEY` ya cubre `/ingest` y `/ask`).
 
 ## Paquete de procedencia
 
