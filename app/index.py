@@ -5,6 +5,7 @@ import os
 import re
 import stat
 import tempfile
+import threading
 from pathlib import Path
 
 DIM = 64
@@ -90,10 +91,30 @@ def ingest_folder(folder: str, allowed_root: str | Path | None = None):
         raise
     return len(docs)
 
+_INDEX_CACHE: dict = {"key": None, "docs": []}
+_INDEX_LOCK = threading.Lock()
+
 def load_index():
+    """Devuelve el índice, releyéndolo solo si el fichero ha cambiado.
+
+    Antes cada /ask leía y parseaba chunks.json completo (con los embeddings).
+    /ingest lo sustituye con os.replace (inodo nuevo), así que la clave
+    (ruta, inodo, mtime, tamaño) detecta cualquier reindexado. La lista devuelta
+    es compartida: los llamadores no deben mutarla.
+    """
     p=storage_dir()/"index"/"chunks.json"
-    if not p.exists(): return []
-    return json.loads(p.read_text(encoding="utf-8"))
+    try:
+        st=p.stat()
+    except FileNotFoundError:
+        return []
+    key=(str(p.resolve()), st.st_ino, st.st_mtime_ns, st.st_size)
+    with _INDEX_LOCK:
+        if _INDEX_CACHE["key"] == key:
+            return _INDEX_CACHE["docs"]
+    docs=json.loads(p.read_text(encoding="utf-8"))
+    with _INDEX_LOCK:
+        _INDEX_CACHE.update(key=key, docs=docs)
+    return docs
 
 def retrieve(q: str, k: int=5):
     qv=embed(q); docs=load_index()
