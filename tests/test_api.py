@@ -154,3 +154,56 @@ def test_mcp_url_span_attribute_drops_credentials():
     assert _safe_origin("https://user:secret@mcp.example:8443/tool?token=abc") == "https://mcp.example:8443"
     assert _safe_origin("http://host.docker.internal/mcp") == "http://host.docker.internal"
     assert _safe_origin("http://[::1") == "invalid"
+
+
+def test_mcp_failure_does_not_leak_url_credentials(monkeypatch):
+    import asyncio
+
+    import httpx
+    from opentelemetry.sdk.trace import TracerProvider
+    from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
+        InMemorySpanExporter,
+    )
+
+    from app import agent
+
+    secret_url = "https://user:pw-secreta@mcp.example/tool?token=tok-secreto"
+
+    def handler(request):
+        return httpx.Response(401, request=request)
+
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(agent.httpx, "AsyncClient", lambda **kw: real_client(transport=httpx.MockTransport(handler), **kw))
+    exporter = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    monkeypatch.setattr(agent, "tracer", provider.get_tracer("test"))
+    monkeypatch.setenv("MCP_BOE_URL", secret_url)
+
+    res = asyncio.run(agent.mcp_search("ley"))
+
+    assert res["available"] is False and res["error"] == "mcp http 401"
+    (span,) = exporter.get_finished_spans()
+    blob = (repr(dict(span.attributes)) + repr(span.status.description)
+            + repr([dict(e.attributes or {}) for e in span.events]))
+    assert "pw-secreta" not in blob and "tok-secreto" not in blob
+    assert span.attributes["error.type"] == "HTTPStatusError"
+
+
+def test_otlp_https_endpoint_is_not_forced_insecure(monkeypatch):
+    from app import observability
+
+    captured = {}
+
+    class FakeExporter:
+        def __init__(self, **kwargs):
+            captured.update(kwargs)
+
+    monkeypatch.delenv("OTEL_TRACES_EXPORTER", raising=False)
+    monkeypatch.setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "https://collector.example:4317")
+    monkeypatch.setattr(observability, "OTLPSpanExporter", FakeExporter)
+    assert isinstance(observability.build_span_exporter(), FakeExporter)
+    assert "insecure" not in captured
+    monkeypatch.setenv("OTEL_TRACES_EXPORTER", "none")
+    assert observability.build_span_exporter() is None

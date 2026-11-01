@@ -114,3 +114,25 @@ def test_ingest_rejects_json_without_required_fields(tmp_path, monkeypatch):
     (src / "bad.json").write_text('["no es un objeto"]', encoding="utf-8")
     with pytest.raises(ValueError):
         ingest_folder(str(src))
+
+
+def test_load_index_is_cached_until_reingest(tmp_path, monkeypatch):
+    import json
+
+    from app import index
+
+    monkeypatch.setenv('STORAGE_DIR', str(tmp_path))
+    assert index.load_index() == []
+    index.ingest_folder('data/boe_samples')
+    reads = []
+    real_loads = json.loads
+    monkeypatch.setattr(index.json, 'loads', lambda s: reads.append(1) or real_loads(s))
+    first = index.load_index()
+    assert index.load_index() is first and len(reads) == 1
+
+    src = tmp_path / 'src'
+    src.mkdir()
+    (src / 'one.json').write_text(json.dumps({'boe_id': 'BOE-A-1', 'title': 't', 'url': 'u', 'text': 'Artículo 1. Uno.'}), encoding='utf-8')
+    monkeypatch.setattr(index.json, 'loads', real_loads)
+    assert index.ingest_folder(str(src)) == 1
+    assert [d['boe_id'] for d in index.load_index()] == ['BOE-A-1']
