@@ -2,6 +2,7 @@ import os
 
 import httpx
 from opentelemetry import trace
+from opentelemetry.trace import Status, StatusCode
 
 tracer = trace.get_tracer(__name__)
 
@@ -14,6 +15,11 @@ def _safe_origin(url: str) -> str:
         return "invalid"
     port="" if parsed.port is None else f":{parsed.port}"
     return f"{parsed.scheme}://{parsed.host}{port}"
+
+def _error_summary(exc: Exception) -> str:
+    if isinstance(exc, httpx.HTTPStatusError):
+        return f"mcp http {exc.response.status_code}"
+    return f"mcp {type(exc).__name__}"
 
 async def mcp_search(query: str):
     url=os.getenv("MCP_BOE_URL")
@@ -33,8 +39,14 @@ async def mcp_search(query: str):
                     return {"available": False, "error": body["error"].get("message", "mcp error"), "data": []}
                 return {"available": True, "data": body.get("result",{}).get("data",[])}
         except Exception as exc:  # noqa: BLE001  # MCP es opcional: cualquier fallo queda en el span y degrada a available=False
-            span.record_exception(exc)
-            return {"available": False, "error": str(exc), "data": []}
+            # Ni record_exception ni str(exc): los errores de httpx incluyen la URL
+            # completa (con user:pass@ o ?token=), que acabaría en el backend de
+            # trazas y en sources.json del ZIP de procedencia. Solo se guarda un
+            # resumen sin URL.
+            summary = _error_summary(exc)
+            span.set_attribute("error.type", type(exc).__qualname__)
+            span.set_status(Status(StatusCode.ERROR, summary))
+            return {"available": False, "error": summary, "data": []}
 
 def synthesize_answer(q: str, chunks: list[dict], mcp: dict):
     if not chunks:
