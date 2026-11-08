@@ -59,7 +59,10 @@ Spans:
 
 ## Ejecutar tests
 
+Como en el CI, fuera de Docker (la imagen no lleva `tests/` ni pytest):
+
 ```bash
+pip install -r requirements-dev.txt
 make test
 ```
 

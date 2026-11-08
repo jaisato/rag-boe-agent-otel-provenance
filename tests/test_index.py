@@ -180,3 +180,20 @@ def test_ask_without_supporting_chunks_cites_nothing(tmp_path, monkeypatch):
     body = TestClient(app).post("/ask", json={"q": "receta de paella valenciana"}).json()
     assert body["citations"] == []
     assert body["answer"].startswith("No hay documentos")
+
+
+def test_ingest_script_runs_as_a_plain_script(tmp_path):
+    import os
+    import subprocess
+    import sys
+
+    # `make ingest` ejecuta `python scripts/ingest_boe.py`: sys.path[0] es scripts/
+    # y `import app` fallaba (ModuleNotFoundError) aunque el cwd fuera la raíz.
+    env = {**os.environ, "STORAGE_DIR": str(tmp_path), "PYTHONPATH": ""}
+    res = subprocess.run(
+        [sys.executable, "scripts/ingest_boe.py", "data/boe_samples"],
+        capture_output=True, text=True, env=env, timeout=60, check=False,
+    )
+    assert res.returncode == 0, res.stderr
+    assert "indexed_chunks" in res.stdout
+    assert (tmp_path / "index/chunks.json").exists()

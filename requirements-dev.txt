@@ -1,0 +1,3 @@
+# Dependencias de desarrollo y CI. La imagen instala solo requirements.txt.
+-r requirements.txt
+pytest==9.2.0
