@@ -136,3 +136,47 @@ def test_load_index_is_cached_until_reingest(tmp_path, monkeypatch):
     monkeypatch.setattr(index.json, 'loads', real_loads)
     assert index.ingest_folder(str(src)) == 1
     assert [d['boe_id'] for d in index.load_index()] == ['BOE-A-1']
+
+
+def test_retrieve_ranks_the_law_named_in_the_question_first(tmp_path, monkeypatch):
+    from app.index import ingest_folder, retrieve
+
+    monkeypatch.setenv("STORAGE_DIR", str(tmp_path))
+    ingest_folder("data/boe_samples")
+    # La pregunta de ejemplo del README: antes la primera cita era el artículo 1
+    # de la Ley 39/2015 (el fragmento no llevaba el título de su norma).
+    top = retrieve("¿Qué regula el artículo 1 de la Ley 9/2017?", 5)[0]
+    assert (top["boe_id"], top["chunk_id"]) == ("BOE-A-2017-12902", 0)
+    top = retrieve("¿Qué regula el artículo 1 de la Ley 39/2015?", 5)[0]
+    assert (top["boe_id"], top["chunk_id"]) == ("BOE-A-2015-10565", 0)
+    # La subcadena hace de lematización mínima: singular contra plural.
+    top = retrieve("¿Qué es un poder adjudicador?", 5)[0]
+    assert (top["boe_id"], top["chunk_id"]) == ("BOE-A-2017-12902", 2)
+
+
+def test_retrieve_drops_chunks_without_any_query_term(tmp_path, monkeypatch):
+    from app.index import ingest_folder, retrieve
+
+    monkeypatch.setenv("STORAGE_DIR", str(tmp_path))
+    ingest_folder("data/boe_samples")
+    # Ninguno de los términos está en el corpus: antes salían k fragmentos (las
+    # colisiones del hash y palabras como "las" o "del" daban puntuación).
+    assert retrieve("receta de paella valenciana", 5) == []
+    hits = retrieve("derechos de las personas ante la administración", 5)
+    assert [(h["boe_id"], h["chunk_id"]) for h in hits] == [("BOE-A-2015-10565", 1)]
+
+
+def test_ask_without_supporting_chunks_cites_nothing(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from app.index import ingest_folder
+    from app.main import app
+
+    monkeypatch.setenv("STORAGE_DIR", str(tmp_path))
+    monkeypatch.setenv("APP_ENV", "local")
+    monkeypatch.delenv("RAG_API_KEY", raising=False)
+    monkeypatch.delenv("MCP_BOE_URL", raising=False)
+    ingest_folder("data/boe_samples")
+    body = TestClient(app).post("/ask", json={"q": "receta de paella valenciana"}).json()
+    assert body["citations"] == []
+    assert body["answer"].startswith("No hay documentos")

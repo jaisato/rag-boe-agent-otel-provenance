@@ -7,7 +7,7 @@ API FastAPI que implementa un RAG jurídico mínimo sobre documentos BOE de ejem
 1. Ingiera documentos BOE desde `data/boe_samples`.
 2. Segmenta texto por artículos/disposiciones.
 3. Calcula embeddings deterministas ligeros para demo local.
-4. Recupera chunks relevantes y aplica reranking léxico.
+4. Recupera chunks relevantes y aplica reranking léxico. Cada chunk se representa con el título de su norma ("Artículo 1" existe en todas las leyes) y solo se cita si contiene algún término de la pregunta (sin palabras vacías): si ninguno lo tiene, la respuesta dice que no hay fundamento y no lleva citas. Tras actualizar, vuelve a ejecutar `make ingest` para recalcular los embeddings con el título.
 5. Genera una respuesta extractiva con citas.
 6. Opcionalmente llama al servidor MCP de la Demo A.
 7. Empaqueta un ZIP de procedencia con pregunta, fuentes, chunks, hashes, respuesta y `trace_id`.
