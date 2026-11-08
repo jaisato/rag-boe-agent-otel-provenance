@@ -10,6 +10,23 @@ def test_split_and_hash():
     assert len(sha(chunks[0]))==64
 
 
+def test_split_only_at_headings_not_at_cross_references():
+    text=("Artículo 2. Ámbito. Conforme a la Disposición adicional primera, se aplica a todos. "
+          "Artículo 2 bis. Excepciones. No se aplica. "
+          "Disposición adicional trigésima primera. Régimen especial. "
+          "Disposición derogatoria única. Derogación normativa. "
+          "Disposición final primera. Entrada en vigor.")
+    # Antes: "Artículo 2. Ámbito. Conforme a la" y el resto del artículo, sin
+    # encabezado, pegado al 2 bis.
+    assert split_chunks(text) == [
+        "Artículo 2. Ámbito. Conforme a la Disposición adicional primera, se aplica a todos.",
+        "Artículo 2 bis. Excepciones. No se aplica.",
+        "Disposición adicional trigésima primera. Régimen especial.",
+        "Disposición derogatoria única. Derogación normativa.",
+        "Disposición final primera. Entrada en vigor.",
+    ]
+
+
 def test_invalid_ingestion_cannot_erase_existing_index(tmp_path, monkeypatch):
     import pytest
 

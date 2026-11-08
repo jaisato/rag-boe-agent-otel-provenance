@@ -27,8 +27,19 @@ def embed(text: str) -> list[float]:
 def cosine(a,b):
     return sum(x*y for x,y in zip(a,b))
 
+# Encabezados de artículo ("Artículo 2.", "Artículo 2 bis.") y de disposición
+# ("Disposición adicional primera.", "... trigésima primera.", "... derogatoria
+# única."). Antes se cortaba en cualquier "Disposición ": una remisión dentro
+# del texto ("conforme a la Disposición adicional primera, ...") partía el
+# artículo por la mitad y pegaba su resto, sin encabezado, al siguiente; y
+# "Artículo 2 bis." no se separaba del artículo anterior.
+_HEADING = re.compile(
+    r"(?=Artículo \d+(?: (?:bis|ter|quater|quinquies))?\.)"
+    r"|(?=Disposición (?:adicional|transitoria|derogatoria|final)(?: [a-záéíóúñ]+){1,2}\.)"
+)
+
 def split_chunks(text: str) -> list[str]:
-    parts = re.split(r"(?=Artículo \d+\.)|(?=Disposición )", text)
+    parts = _HEADING.split(text)
     return [p.strip() for p in parts if p.strip()]
 
 # Palabras vacías de más de dos letras (las de una o dos ya se descartan por
