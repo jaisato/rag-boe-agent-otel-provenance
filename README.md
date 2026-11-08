@@ -86,6 +86,8 @@ docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
 
 `docker-compose.prod.yml` fuerza `APP_ENV=production` (aunque `.env.prod` herede `APP_ENV=local` de `.env.example`) y se niega a arrancar si `RAG_API_KEY` está vacía, de modo que ni `/ingest` ni `/ask` quedan sin autenticación en producción: fuera de `APP_ENV=local`, sin `RAG_API_KEY` los dos responden 403.
 
+La imagen se ejecuta sin root (uid 1000). Un volumen `rag_storage` o un `./storage` creados con una imagen anterior (que corría como root) tienen ficheros de root: dales dueño una vez antes de actualizar, p. ej. `docker compose -f docker-compose.prod.yml --env-file .env.prod run --rm --user root api chown -R 1000:1000 /app/storage` (en desarrollo, `sudo chown -R 1000:1000 storage`).
+
 Recomendado en producción:
 
 - Proxy Caddy/Nginx con TLS.

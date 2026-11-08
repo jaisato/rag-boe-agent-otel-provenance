@@ -1,7 +1,11 @@
 .PHONY: up up-obs down ingest ask test logs
+# storage/ se crea antes que el contenedor: si lo crea Docker para el bind mount,
+# queda de root y la API (uid 1000) no puede escribir el índice ni los ZIP.
 up:
+	mkdir -p storage
 	docker compose up -d --build
 up-obs:
+	mkdir -p storage
 	docker compose --profile observability up -d --build
 down:
 	docker compose --profile observability down -v
