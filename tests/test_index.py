@@ -27,6 +27,21 @@ def test_split_only_at_headings_not_at_cross_references():
     ]
 
 
+def test_split_at_provisions_without_ordinal_or_with_a_three_word_one():
+    text=("Artículo 1. Objeto. Texto. "
+          "Disposición adicional centésima vigésima primera. Régimen especial. "
+          "Disposición derogatoria. Quedan derogadas las normas anteriores. "
+          "Disposición final. Entrada en vigor.")
+    # Con el ordinal obligatorio y de una o dos palabras, las tres disposiciones
+    # quedaban pegadas al artículo 1 (cortar en cualquier "Disposición " sí las separaba).
+    assert split_chunks(text) == [
+        "Artículo 1. Objeto. Texto.",
+        "Disposición adicional centésima vigésima primera. Régimen especial.",
+        "Disposición derogatoria. Quedan derogadas las normas anteriores.",
+        "Disposición final. Entrada en vigor.",
+    ]
+
+
 def test_invalid_ingestion_cannot_erase_existing_index(tmp_path, monkeypatch):
     import pytest
 

@@ -33,9 +33,13 @@ def cosine(a,b):
 # del texto ("conforme a la Disposición adicional primera, ...") partía el
 # artículo por la mitad y pegaba su resto, sin encabezado, al siguiente; y
 # "Artículo 2 bis." no se separaba del artículo anterior.
+# El ordinal es opcional y admite hasta tres palabras: sin él ("Disposición
+# derogatoria.", "Disposición final.", habituales en normas antiguas) o con tres
+# ("... adicional centésima vigésima primera.") la disposición no se separaba y
+# quedaba pegada, sin encabezado propio, a la unidad anterior.
 _HEADING = re.compile(
     r"(?=Artículo \d+(?: (?:bis|ter|quater|quinquies))?\.)"
-    r"|(?=Disposición (?:adicional|transitoria|derogatoria|final)(?: [a-záéíóúñ]+){1,2}\.)"
+    r"|(?=Disposición (?:adicional|transitoria|derogatoria|final)(?: [a-záéíóúñ]+){0,3}\.)"
 )
 
 def split_chunks(text: str) -> list[str]:
