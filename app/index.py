@@ -61,6 +61,24 @@ STOPWORDS = frozenset({
 def _query_terms(q: str) -> set[str]:
     return {t for t in re.findall(r"\w+", q.lower()) if len(t) > 2 and t not in STOPWORDS}
 
+def _query_acronyms(q: str) -> set[str]:
+    """Siglas de dos letras de la pregunta, tal como están escritas ("UE", "CE", "RD").
+
+    _query_terms descarta por longitud lo que tenga una o dos letras, y con ello
+    las siglas: en "¿Qué es la UE?" no quedaba ningún término y ningún fragmento
+    tenía respaldo, ni siquiera el que define la UE. Solo cuentan en mayúsculas,
+    y retrieve las busca tal cual y como palabra completa: en minúsculas, "ue" es
+    subcadena de "que" o "lengua", y "es" o "la" no son siglas. Si las palabras
+    largas de la pregunta también van todas en mayúsculas, las mayúsculas no
+    distinguen una sigla y no se usan: "DE" o "EL" casarían con cualquier
+    encabezado en mayúsculas y darían respaldo a una pregunta que no lo tiene.
+    """
+    words = [t for t in re.findall(r"\w+", q) if t.isalpha()]
+    longer = [t for t in words if len(t) > 2]
+    if longer and all(t.isupper() for t in longer):
+        return set()
+    return {t for t in words if len(t) == 2 and t.isupper()}
+
 def _chunk_context(title: str, text: str) -> str:
     """Texto con el que se representa un fragmento: título del documento + texto.
 
@@ -167,14 +185,17 @@ def retrieve(q: str, k: int=5):
     corpus seguía devolviendo k fragmentos y una respuesta "según el documento"
     con citas que no la respaldaban. Un fragmento sin ningún término de la
     pregunta ya no se devuelve: sin fragmentos, la respuesta dice que no hay
-    fundamento y no se cita nada.
+    fundamento y no se cita nada. Las siglas de dos letras también son términos
+    (ver _query_acronyms): se buscan como palabra completa y en mayúsculas.
     """
     qv=embed(q); docs=load_index()
     terms=_query_terms(q)
+    acronyms=[re.compile(rf"\b{re.escape(a)}\b") for a in _query_acronyms(q)]
     scored=[]
     for d in docs:
-        haystack=_chunk_context(d.get("title", ""), d["text"]).lower()
-        lex=sum(1 for t in terms if t in haystack)
+        context=_chunk_context(d.get("title", ""), d["text"])
+        haystack=context.lower()
+        lex=sum(1 for t in terms if t in haystack)+sum(1 for a in acronyms if a.search(context))
         if lex == 0:
             continue
         scored.append((cosine(qv,d["embedding"])+0.05*lex,d))

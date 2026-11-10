@@ -198,6 +198,33 @@ def test_retrieve_drops_chunks_without_any_query_term(tmp_path, monkeypatch):
     assert [(h["boe_id"], h["chunk_id"]) for h in hits] == [("BOE-A-2015-10565", 1)]
 
 
+def test_retrieve_keeps_two_letter_acronyms_of_the_question(tmp_path, monkeypatch):
+    import json
+
+    from app.index import ingest_folder, retrieve
+
+    monkeypatch.setenv("STORAGE_DIR", str(tmp_path / "store"))
+    src = tmp_path / "src"
+    src.mkdir()
+    text = ("Artículo 1. La UE es una unión de Estados europeos. "
+            "Artículo 2. Cada Estado conserva su lengua oficial. "
+            "Artículo 3. NORMAS DE APLICACIÓN. Se aplican los Tratados.")
+    doc = {"boe_id": "DOC-UE", "title": "Tratado de ejemplo", "url": "https://example.test/ue", "text": text}
+    (src / "ue.json").write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+    assert ingest_folder(str(src)) == 3
+    # "qué" es palabra vacía y "es", "la" y "UE" se descartaban por longitud: sin
+    # ningún término, no se devolvía ni el artículo que responde a la pregunta.
+    hits = retrieve("¿Qué es la UE?", 5)
+    # Solo el artículo 1: "ue" dentro de "lengua" no es la sigla.
+    assert [(h["boe_id"], h["chunk_id"]) for h in hits] == [("DOC-UE", 0)]
+    # Una sigla que no está en el corpus sigue sin respaldo, y sin citas.
+    assert retrieve("¿Qué es la IA?", 5) == []
+    assert retrieve("¿Qué es el RD?", 5) == []
+    # Con toda la pregunta en mayúsculas, "EL" o "DE" no son siglas: no deben
+    # casar con el "DE" del encabezado del artículo 3.
+    assert retrieve("¿CUÁNTO CUESTA EL BILLETE DE AVIÓN?", 5) == []
+
+
 def test_ask_without_supporting_chunks_cites_nothing(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
 
