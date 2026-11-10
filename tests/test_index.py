@@ -10,6 +10,38 @@ def test_split_and_hash():
     assert len(sha(chunks[0]))==64
 
 
+def test_split_only_at_headings_not_at_cross_references():
+    text=("Artículo 2. Ámbito. Conforme a la Disposición adicional primera, se aplica a todos. "
+          "Artículo 2 bis. Excepciones. No se aplica. "
+          "Disposición adicional trigésima primera. Régimen especial. "
+          "Disposición derogatoria única. Derogación normativa. "
+          "Disposición final primera. Entrada en vigor.")
+    # Antes: "Artículo 2. Ámbito. Conforme a la" y el resto del artículo, sin
+    # encabezado, pegado al 2 bis.
+    assert split_chunks(text) == [
+        "Artículo 2. Ámbito. Conforme a la Disposición adicional primera, se aplica a todos.",
+        "Artículo 2 bis. Excepciones. No se aplica.",
+        "Disposición adicional trigésima primera. Régimen especial.",
+        "Disposición derogatoria única. Derogación normativa.",
+        "Disposición final primera. Entrada en vigor.",
+    ]
+
+
+def test_split_at_provisions_without_ordinal_or_with_a_three_word_one():
+    text=("Artículo 1. Objeto. Texto. "
+          "Disposición adicional centésima vigésima primera. Régimen especial. "
+          "Disposición derogatoria. Quedan derogadas las normas anteriores. "
+          "Disposición final. Entrada en vigor.")
+    # Con el ordinal obligatorio y de una o dos palabras, las tres disposiciones
+    # quedaban pegadas al artículo 1 (cortar en cualquier "Disposición " sí las separaba).
+    assert split_chunks(text) == [
+        "Artículo 1. Objeto. Texto.",
+        "Disposición adicional centésima vigésima primera. Régimen especial.",
+        "Disposición derogatoria. Quedan derogadas las normas anteriores.",
+        "Disposición final. Entrada en vigor.",
+    ]
+
+
 def test_invalid_ingestion_cannot_erase_existing_index(tmp_path, monkeypatch):
     import pytest
 
@@ -136,3 +168,91 @@ def test_load_index_is_cached_until_reingest(tmp_path, monkeypatch):
     monkeypatch.setattr(index.json, 'loads', real_loads)
     assert index.ingest_folder(str(src)) == 1
     assert [d['boe_id'] for d in index.load_index()] == ['BOE-A-1']
+
+
+def test_retrieve_ranks_the_law_named_in_the_question_first(tmp_path, monkeypatch):
+    from app.index import ingest_folder, retrieve
+
+    monkeypatch.setenv("STORAGE_DIR", str(tmp_path))
+    ingest_folder("data/boe_samples")
+    # La pregunta de ejemplo del README: antes la primera cita era el artículo 1
+    # de la Ley 39/2015 (el fragmento no llevaba el título de su norma).
+    top = retrieve("¿Qué regula el artículo 1 de la Ley 9/2017?", 5)[0]
+    assert (top["boe_id"], top["chunk_id"]) == ("BOE-A-2017-12902", 0)
+    top = retrieve("¿Qué regula el artículo 1 de la Ley 39/2015?", 5)[0]
+    assert (top["boe_id"], top["chunk_id"]) == ("BOE-A-2015-10565", 0)
+    # La subcadena hace de lematización mínima: singular contra plural.
+    top = retrieve("¿Qué es un poder adjudicador?", 5)[0]
+    assert (top["boe_id"], top["chunk_id"]) == ("BOE-A-2017-12902", 2)
+
+
+def test_retrieve_drops_chunks_without_any_query_term(tmp_path, monkeypatch):
+    from app.index import ingest_folder, retrieve
+
+    monkeypatch.setenv("STORAGE_DIR", str(tmp_path))
+    ingest_folder("data/boe_samples")
+    # Ninguno de los términos está en el corpus: antes salían k fragmentos (las
+    # colisiones del hash y palabras como "las" o "del" daban puntuación).
+    assert retrieve("receta de paella valenciana", 5) == []
+    hits = retrieve("derechos de las personas ante la administración", 5)
+    assert [(h["boe_id"], h["chunk_id"]) for h in hits] == [("BOE-A-2015-10565", 1)]
+
+
+def test_retrieve_keeps_two_letter_acronyms_of_the_question(tmp_path, monkeypatch):
+    import json
+
+    from app.index import ingest_folder, retrieve
+
+    monkeypatch.setenv("STORAGE_DIR", str(tmp_path / "store"))
+    src = tmp_path / "src"
+    src.mkdir()
+    text = ("Artículo 1. La UE es una unión de Estados europeos. "
+            "Artículo 2. Cada Estado conserva su lengua oficial. "
+            "Artículo 3. NORMAS DE APLICACIÓN. Se aplican los Tratados.")
+    doc = {"boe_id": "DOC-UE", "title": "Tratado de ejemplo", "url": "https://example.test/ue", "text": text}
+    (src / "ue.json").write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+    assert ingest_folder(str(src)) == 3
+    # "qué" es palabra vacía y "es", "la" y "UE" se descartaban por longitud: sin
+    # ningún término, no se devolvía ni el artículo que responde a la pregunta.
+    hits = retrieve("¿Qué es la UE?", 5)
+    # Solo el artículo 1: "ue" dentro de "lengua" no es la sigla.
+    assert [(h["boe_id"], h["chunk_id"]) for h in hits] == [("DOC-UE", 0)]
+    # Una sigla que no está en el corpus sigue sin respaldo, y sin citas.
+    assert retrieve("¿Qué es la IA?", 5) == []
+    assert retrieve("¿Qué es el RD?", 5) == []
+    # Con toda la pregunta en mayúsculas, "EL" o "DE" no son siglas: no deben
+    # casar con el "DE" del encabezado del artículo 3.
+    assert retrieve("¿CUÁNTO CUESTA EL BILLETE DE AVIÓN?", 5) == []
+
+
+def test_ask_without_supporting_chunks_cites_nothing(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from app.index import ingest_folder
+    from app.main import app
+
+    monkeypatch.setenv("STORAGE_DIR", str(tmp_path))
+    monkeypatch.setenv("APP_ENV", "local")
+    monkeypatch.delenv("RAG_API_KEY", raising=False)
+    monkeypatch.delenv("MCP_BOE_URL", raising=False)
+    ingest_folder("data/boe_samples")
+    body = TestClient(app).post("/ask", json={"q": "receta de paella valenciana"}).json()
+    assert body["citations"] == []
+    assert body["answer"].startswith("No hay documentos")
+
+
+def test_ingest_script_runs_as_a_plain_script(tmp_path):
+    import os
+    import subprocess
+    import sys
+
+    # `make ingest` ejecuta `python scripts/ingest_boe.py`: sys.path[0] es scripts/
+    # y `import app` fallaba (ModuleNotFoundError) aunque el cwd fuera la raíz.
+    env = {**os.environ, "STORAGE_DIR": str(tmp_path), "PYTHONPATH": ""}
+    res = subprocess.run(
+        [sys.executable, "scripts/ingest_boe.py", "data/boe_samples"],
+        capture_output=True, text=True, env=env, timeout=60, check=False,
+    )
+    assert res.returncode == 0, res.stderr
+    assert "indexed_chunks" in res.stdout
+    assert (tmp_path / "index/chunks.json").exists()
