@@ -42,6 +42,18 @@ def test_split_at_provisions_without_ordinal_or_with_a_three_word_one():
     ]
 
 
+def test_split_at_sole_article():
+    text=("Real Decreto por el que se aprueba el Reglamento. "
+          "Artículo único. Aprobación del Reglamento. Se aprueba el Reglamento. "
+          "Disposición final única. Entrada en vigor.")
+    # Antes "Artículo único." no era encabezado y quedaba pegado al preámbulo.
+    assert split_chunks(text) == [
+        "Real Decreto por el que se aprueba el Reglamento.",
+        "Artículo único. Aprobación del Reglamento. Se aprueba el Reglamento.",
+        "Disposición final única. Entrada en vigor.",
+    ]
+
+
 def test_invalid_ingestion_cannot_erase_existing_index(tmp_path, monkeypatch):
     import pytest
 

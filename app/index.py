@@ -37,8 +37,10 @@ def cosine(a,b):
 # derogatoria.", "Disposición final.", habituales en normas antiguas) o con tres
 # ("... adicional centésima vigésima primera.") la disposición no se separaba y
 # quedaba pegada, sin encabezado propio, a la unidad anterior.
+# "Artículo único." (el de casi todos los reales decretos de aprobación y de las
+# leyes de modificación) tampoco se separaba: quedaba pegado al preámbulo.
 _HEADING = re.compile(
-    r"(?=Artículo \d+(?: (?:bis|ter|quater|quinquies))?\.)"
+    r"(?=Artículo (?:\d+(?: (?:bis|ter|quater|quinquies))?|único)\.)"
     r"|(?=Disposición (?:adicional|transitoria|derogatoria|final)(?: [a-záéíóúñ]+){0,3}\.)"
 )
 
