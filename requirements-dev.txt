@@ -1,3 +1,6 @@
 # Dependencias de desarrollo y CI. La imagen instala solo requirements.txt.
 -r requirements.txt
 pytest==9.2.0
+# starlette.testclient usa httpx2 si está instalado; con solo httpx (dependencia de la app)
+# avisa de que está obsoleto y dejará de admitirlo.
+httpx2==2.16.2
