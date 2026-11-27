@@ -1,8 +1,12 @@
 receivers:
   otlp:
     protocols:
+      # Desde la v0.104 el receptor OTLP escucha por defecto en localhost: dentro del
+      # contenedor eso deja fuera a la API (otel-collector:4317) y al puerto publicado.
       grpc:
+        endpoint: 0.0.0.0:4317
       http:
+        endpoint: 0.0.0.0:4318
 processors:
   batch:
 exporters:
