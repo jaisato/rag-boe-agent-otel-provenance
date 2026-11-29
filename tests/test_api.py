@@ -26,6 +26,17 @@ def test_ingest_rejects_path_outside_root(tmp_path, monkeypatch):
     assert r.status_code == 200 and r.json()['indexed_chunks'] >= 2
 
 
+def test_ingest_folder_with_nul_byte_is_400_not_500(tmp_path, monkeypatch):
+    monkeypatch.setenv('STORAGE_DIR', str(tmp_path))
+    monkeypatch.setenv('APP_ENV', 'local')
+    monkeypatch.delenv('RAG_API_KEY', raising=False)
+    c=TestClient(app, raise_server_exceptions=False)
+    for folder in ('data/\x00x', 'data/boe_samples\x00'):
+        r=c.post('/ingest', json={'folder': folder})
+        assert r.status_code == 400, (folder, r.status_code)
+    assert not (tmp_path / 'index/chunks.json').exists()
+
+
 def test_ingest_requires_key_outside_local(monkeypatch):
     monkeypatch.setenv('APP_ENV', 'prod')
     monkeypatch.delenv('RAG_API_KEY', raising=False)
