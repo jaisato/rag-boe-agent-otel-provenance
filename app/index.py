@@ -119,7 +119,8 @@ def _read_confined(path: Path, root: Path | None) -> str:
 
 def ingest_folder(folder: str, allowed_root: str | Path | None = None):
     source = Path(folder)
-    if not source.is_dir():
+    # os.path.isdir y no Path.is_dir: este lanza OSError con un nombre demasiado largo.
+    if not os.path.isdir(source):
         raise FileNotFoundError(f"No existe el directorio de ingesta: {folder}")
     files = sorted(source.glob("*.json"))
     if not files:

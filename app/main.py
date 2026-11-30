@@ -67,9 +67,10 @@ def _resolve_ingest_folder(folder: str) -> Path:
     root = _ingest_root()
     try:
         target = Path(folder).resolve()
-    except ValueError as exc:
+    except (ValueError, RuntimeError) as exc:
         # Un NUL en la ruta ("data/\u0000x" es JSON válido): resolve() lanza
         # ValueError (embedded null byte) y, fuera del try de /ingest, era un 500.
+        # RuntimeError: bucle de enlaces simbólicos (resolve() hasta Python 3.12).
         raise HTTPException(status_code=400, detail="folder no es una ruta válida") from exc
     if not target.is_relative_to(root):
         raise HTTPException(status_code=400, detail="folder fuera de INGEST_ROOT")

@@ -37,6 +37,23 @@ def test_ingest_folder_with_nul_byte_is_400_not_500(tmp_path, monkeypatch):
     assert not (tmp_path / 'index/chunks.json').exists()
 
 
+def test_ingest_folder_too_long_or_symlink_loop_is_400_not_500(tmp_path, monkeypatch):
+    # Vecinos del NUL: un nombre de más de 255 bytes (ENAMETOOLONG en is_dir) y un
+    # bucle de enlaces dentro de INGEST_ROOT (RuntimeError en resolve() hasta 3.12).
+    root=tmp_path / 'data'
+    root.mkdir()
+    (root / 'loop').symlink_to(root / 'loop')
+    monkeypatch.setenv('STORAGE_DIR', str(tmp_path / 'st'))
+    monkeypatch.setenv('INGEST_ROOT', str(root))
+    monkeypatch.setenv('APP_ENV', 'local')
+    monkeypatch.delenv('RAG_API_KEY', raising=False)
+    c=TestClient(app, raise_server_exceptions=False)
+    for folder in (str(root / ('a' * 300)), str(root) + '/a' * 3000, str(root / 'loop'), str(root / 'loop' / 'x')):
+        r=c.post('/ingest', json={'folder': folder})
+        assert r.status_code == 400, (folder[-20:], r.status_code)
+    assert not (tmp_path / 'st/index/chunks.json').exists()
+
+
 def test_ingest_requires_key_outside_local(monkeypatch):
     monkeypatch.setenv('APP_ENV', 'prod')
     monkeypatch.delenv('RAG_API_KEY', raising=False)
