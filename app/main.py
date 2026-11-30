@@ -65,7 +65,13 @@ def _ingest_root() -> Path:
 def _resolve_ingest_folder(folder: str) -> Path:
     # Evita path traversal: la API solo puede ingerir dentro de INGEST_ROOT.
     root = _ingest_root()
-    target = Path(folder).resolve()
+    try:
+        target = Path(folder).resolve()
+    except (ValueError, RuntimeError) as exc:
+        # Un NUL en la ruta ("data/\u0000x" es JSON válido): resolve() lanza
+        # ValueError (embedded null byte) y, fuera del try de /ingest, era un 500.
+        # RuntimeError: bucle de enlaces simbólicos (resolve() hasta Python 3.12).
+        raise HTTPException(status_code=400, detail="folder no es una ruta válida") from exc
     if not target.is_relative_to(root):
         raise HTTPException(status_code=400, detail="folder fuera de INGEST_ROOT")
     return target

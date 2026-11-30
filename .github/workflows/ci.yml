@@ -21,7 +21,7 @@ jobs:
       # más pytest, que ya no va en la imagen). ruff va fijado porque el lint es
       # bloqueante: una versión nueva con reglas nuevas no debe romper el CI por
       # sorpresa.
-      install-command: pip install -r requirements-dev.txt ruff==0.16.10
+      install-command: pip install -r requirements-dev.txt ruff==0.17.6
       # Lint bloqueante con las reglas por defecto de ruff; la única excepción es
       # un `# noqa: BLE001` con su motivo en app/agent.py.
       ruff-paths: .
