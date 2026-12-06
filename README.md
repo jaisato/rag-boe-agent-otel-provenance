@@ -120,3 +120,7 @@ El ZIP contiene:
 ## Limitaciones de la demo
 
 Es intencionadamente ligera y reproducible. No pretende ser asesoramiento jurídico ni sustituir un LLM jurídico de producción. La generación es extractiva para mantener costes cero en local.
+
+## Licencia
+
+[MIT](LICENSE).
